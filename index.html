@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>DaniChat🤣 — phone-to-phone chat</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.14.1/mqtt.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+  :root{
+    --ink:#0E1216; --surface:#161C22; --surface-2:#1E262E;
+    --line:#2A343D; --amber:#F0A93B; --text:#E7EDF2; --muted:#7C8A96;
+    --me:#F0A93B; --me-ink:#1A1205; --them:#212A32; --bad:#E5544B;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:var(--ink);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;display:flex;justify-content:center;
+  }
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:.04em}
+  .app{width:100%;max-width:480px;height:100dvh;display:flex;flex-direction:column;
+    border-left:1px solid var(--line);border-right:1px solid var(--line);overflow:hidden}
+
+  /* ---------- Join screen ---------- */
+  #join{flex:1;display:flex;flex-direction:column;justify-content:center;padding:32px 26px;gap:24px}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand h1{font-size:30px;font-weight:800;letter-spacing:-.02em}
+  .brand small{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.18em}
+  .tune{border:1px solid var(--line);border-radius:18px;background:var(--surface);
+    padding:22px 20px;display:flex;flex-direction:column;gap:18px}
+  .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.16em;color:var(--muted);margin-bottom:8px}
+  .field input{width:100%;background:var(--ink);border:1px solid var(--line);color:var(--text);
+    border-radius:12px;padding:14px;font-size:16px;outline:none;transition:border-color .15s}
+  .field input:focus{border-color:var(--amber)}
+  .code-row{display:flex;gap:10px}
+  .code-row input{flex:1;font-size:22px;font-weight:700;text-transform:uppercase;letter-spacing:.3em;text-align:center}
+  .roll{border:1px solid var(--line);background:var(--surface-2);color:var(--amber);
+    border-radius:12px;padding:0 16px;font-size:18px;cursor:pointer}
+  .go{border:none;border-radius:12px;background:var(--amber);color:var(--me-ink);
+    font-weight:800;font-size:16px;padding:15px;cursor:pointer}
+  .go:disabled{opacity:.4;cursor:not-allowed}
+  .hint{color:var(--muted);font-size:13px;line-height:1.55;text-align:center}
+
+  /* ---------- Avatar picker (join) ---------- */
+  .pick{display:flex;flex-direction:column;align-items:center;gap:8px}
+  .av-pick{width:84px;height:84px;border-radius:50%;border:2px dashed var(--line);
+    background:var(--ink) center/cover no-repeat;cursor:pointer;display:flex;
+    align-items:center;justify-content:center;color:var(--muted);font-size:24px;
+    overflow:hidden;transition:border-color .15s}
+  .av-pick.set{border-style:solid;border-color:var(--amber)}
+  .av-pick span{pointer-events:none}
+  .pick small{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.14em}
+
+  /* ---------- Credit ---------- */
+  .credit{text-align:center;font-size:11px;color:var(--muted);letter-spacing:.06em}
+  .credit b{color:var(--text);font-weight:600}
+
+  /* ---------- Chat screen ---------- */
+  #chat{display:none;flex:1;flex-direction:column;min-height:0}
+  header{display:flex;align-items:center;gap:12px;padding:14px 16px;
+    border-bottom:1px solid var(--line);background:var(--surface)}
+  .sig{display:flex;align-items:center;gap:9px}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--muted);transition:background .2s}
+  .dot.live{background:var(--amber);animation:pulse 2.2s infinite}
+  .dot.bad{background:var(--bad)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(240,169,59,.5)}70%{box-shadow:0 0 0 8px rgba(240,169,59,0)}100%{box-shadow:0 0 0 0 rgba(240,169,59,0)}}
+  .chan{display:flex;flex-direction:column;line-height:1.2}
+  .chan b{font-size:16px;letter-spacing:.18em}
+  .chan span{font-size:11px;color:var(--muted)}
+  header .copy{margin-left:auto;background:var(--surface-2);border:1px solid var(--line);
+    color:var(--muted);border-radius:9px;padding:8px 11px;font-size:12px;cursor:pointer}
+  header .copy:active{color:var(--amber)}
+
+  #log{flex:1;overflow-y:auto;padding:18px 14px;display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;align-items:flex-end;gap:8px;max-width:88%}
+  .row.them{align-self:flex-start}
+  .row.me{align-self:flex-end;flex-direction:row-reverse}
+  .av{width:30px;height:30px;border-radius:50%;flex:none;background:var(--surface-2) center/cover no-repeat;
+    display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--amber)}
+  .msg{padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.35;word-wrap:break-word;white-space:pre-wrap}
+  .msg .who{font-size:11px;color:var(--muted);margin-bottom:3px;font-weight:600}
+  .them{align-self:flex-start;background:var(--them);border-bottom-left-radius:5px}
+  .me{align-self:flex-end;background:var(--me);color:var(--me-ink);border-bottom-right-radius:5px}
+  .msg .t{opacity:.5;font-size:10px;margin-top:3px}
+  .me .t{text-align:right;opacity:.55}
+  .empty{margin:auto;text-align:center;color:var(--muted);font-size:13px;line-height:1.6;padding:0 30px}
+
+  .bar{display:flex;gap:9px;padding:12px;border-top:1px solid var(--line);background:var(--surface)}
+  .bar input{flex:1;background:var(--ink);border:1px solid var(--line);color:var(--text);
+    border-radius:22px;padding:12px 16px;font-size:16px;outline:none}
+  .bar input:focus{border-color:var(--amber)}
+  .bar button{border:none;background:var(--amber);color:var(--me-ink);border-radius:50%;
+    width:46px;height:46px;font-size:20px;cursor:pointer;flex:none}
+  .bar button:disabled{opacity:.4}
+
+  /* ---------- Tabs + views ---------- */
+  .tabs{display:flex;border-bottom:1px solid var(--line);background:var(--surface);overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tabs::-webkit-scrollbar{display:none}
+  .tab{flex:0 0 auto;background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;
+    padding:12px 13px;cursor:pointer;letter-spacing:.02em;border-bottom:2px solid transparent;position:relative;white-space:nowrap}
+  .tab.active{color:var(--amber);border-bottom-color:var(--amber)}
+  .badge{display:none;width:7px;height:7px;border-radius:50%;background:var(--bad);
+    position:absolute;top:8px;margin-left:2px}
+  .badge.on{display:inline-block}
+  .view{flex:1;display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+
+  /* ---------- Lobby bar (all games) ---------- */
+  .lobby{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;
+    background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:12px;color:var(--muted)}
+  .lobby .seats{display:flex;gap:5px}
+  .lobby .pip{width:10px;height:10px;border-radius:50%;background:var(--surface-2);border:1px solid var(--line)}
+  .lobby .pip.full{background:var(--amber);border-color:var(--amber)}
+  .lobby .pip.me{box-shadow:0 0 0 2px var(--ink),0 0 0 3px var(--amber)}
+  .lobby b{color:var(--text)}
+  .lobby button{background:var(--surface-2);border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer}
+  .lobby button:active{border-color:var(--amber)}
+  .lobby button:disabled{opacity:.4}
+
+  /* ---------- Rock Paper Scissors ---------- */
+  .rwrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center}
+  .rstatus{font-size:15px;font-weight:600;min-height:20px}
+  .rbig{display:flex;align-items:center;gap:24px;font-size:56px;min-height:70px}
+  .rbig .rvs{font-size:20px;color:var(--muted)}
+  .rpick{display:flex;gap:14px}
+  .rbtn{font-size:32px;background:var(--surface);border:1px solid var(--line);border-radius:16px;
+    width:68px;height:68px;cursor:pointer;transition:border-color .12s,background .12s}
+  .rbtn:active{border-color:var(--amber)}
+  .rbtn.sel{border-color:var(--amber);background:var(--surface-2)}
+  .rbtn:disabled{opacity:.45}
+  .rscore{font-size:13px;color:var(--muted)}
+
+  /* ---------- Chess ---------- */
+  .cwrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px}
+  .cstatus{font-size:14px;font-weight:600;text-align:center;min-height:20px}
+  .cboard{display:grid;grid-template-columns:repeat(8,1fr);width:min(92vw,384px);aspect-ratio:1;
+    border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+  .sq{display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;
+    cursor:pointer;position:relative;user-select:none;-webkit-user-select:none}
+  .sq.light{background:#33414C}
+  .sq.dark{background:#1C242C}
+  .sq.sel{background:var(--amber)}
+  .sq.last{box-shadow:inset 0 0 0 3px rgba(240,169,59,.55)}
+  .sq.tgt::after{content:"";position:absolute;width:28%;height:28%;border-radius:50%;
+    background:rgba(240,169,59,.6)}
+  .cpiece{pointer-events:none}
+  .cpiece.w{color:#F4F6F8;text-shadow:0 0 2px #000,0 1px 1px #000}
+  .cpiece.b{color:#10151B;text-shadow:0 0 2px rgba(255,255,255,.35)}
+
+  /* ---------- Carrom ---------- */
+  #kboard{width:min(92vw,340px);height:min(92vw,340px);border-radius:12px;
+    background:#C9A66B;border:6px solid #6B4E2E;touch-action:none}
+  .cstatus{font-size:14px;font-weight:600;text-align:center;min-height:20px}
+
+  /* ---------- Tycoon ---------- */
+  .twrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:12px;padding:14px}
+  #tboard{width:min(92vw,340px);height:min(92vw,340px);border-radius:10px;background:var(--surface);border:1px solid var(--line)}
+  .tstatus{font-size:14px;font-weight:600;text-align:center;min-height:20px}
+  .tcontrols{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .tcontrols button{background:var(--amber);color:var(--me-ink);border:none;border-radius:10px;
+    padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer}
+  .tcontrols button.ghost{background:var(--surface-2);color:var(--text);border:1px solid var(--line)}
+  .tcontrols button:disabled{opacity:.4}
+  .tlog{width:100%;max-width:340px;height:74px;overflow-y:auto;background:var(--surface);
+    border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--muted);line-height:1.5}
+
+  /* ---------- Tic-Tac-Toe ---------- */
+  .gwrap{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:22px}
+  .gstatus{font-size:14px;color:var(--text);text-align:center;min-height:20px;font-weight:600}
+  .board{display:grid;grid-template-columns:repeat(3,84px);grid-template-rows:repeat(3,84px);
+    gap:8px;background:var(--line);padding:8px;border-radius:16px}
+  .cell{font-size:42px;font-weight:800;background:var(--surface);border:none;border-radius:10px;
+    color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .12s}
+  .cell:active{background:var(--surface-2)}
+  .cell.x{color:var(--amber)}
+  .cell.o{color:#5BC8E8}
+  .cell.win{background:var(--amber);color:var(--me-ink)}
+  .cell:disabled{cursor:default}
+  .gscore{font-size:12px;color:var(--muted);letter-spacing:.04em}
+  .newgame{border:1px solid var(--line);background:var(--surface-2);color:var(--text);
+    border-radius:12px;padding:11px 22px;font-size:14px;font-weight:600;cursor:pointer}
+  .newgame:active{border-color:var(--amber)}
+  @media (prefers-reduced-motion: reduce){.dot.live{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- JOIN -->
+  <section id="join">
+    <div class="brand"><h1>DaniChat🤣</h1><small>phone&nbsp;&#8596;&nbsp;phone</small></div>
+    <div class="tune">
+      <div class="pick">
+        <div class="av-pick" id="avPick"><span>&#128247;</span></div>
+        <small>tap to add photo</small>
+        <input type="file" id="avFile" accept="image/*" style="display:none">
+      </div>
+      <div class="field"><div class="lbl">Your name</div>
+        <input id="name" maxlength="20" placeholder="e.g. Alex" autocomplete="off"></div>
+      <div class="field"><div class="lbl">Channel code</div>
+        <div class="code-row">
+          <input id="room" maxlength="6" placeholder="ABCD" autocomplete="off" spellcheck="false">
+          <button class="roll" id="roll" title="New code">&#10227;</button>
+        </div></div>
+      <button class="go" id="go">Tune in</button>
+    </div>
+    <p class="hint">Open this same page on both phones, enter the <b>same channel code</b>, and you're talking in real time. Works over a public message relay &mdash; nothing to install.</p>
+    <p class="credit">Built by <b>Daniel Inbaraj</b></p>
+  </section>
+
+  <!-- CHAT -->
+  <section id="chat">
+    <header>
+      <div class="sig"><span class="dot" id="dot"></span>
+        <div class="chan"><b id="chanCode" class="mono">&mdash;</b><span id="chanState">connecting&hellip;</span></div></div>
+      <button class="copy" id="copyCode">Copy code</button>
+    </header>
+
+    <div class="tabs">
+      <button class="tab active" id="tab_chat">Chat</button>
+      <button class="tab" id="tab_ttt">X&middot;O <span class="badge" id="badge_ttt"></span></button>
+      <button class="tab" id="tab_rps">RPS <span class="badge" id="badge_rps"></span></button>
+      <button class="tab" id="tab_chess">Chess <span class="badge" id="badge_chess"></span></button>
+      <button class="tab" id="tab_carrom">Carrom <span class="badge" id="badge_carrom"></span></button>
+      <button class="tab" id="tab_tycoon">Tycoon <span class="badge" id="badge_tycoon"></span></button>
+    </div>
+
+    <!-- chat view -->
+    <div id="chatView" class="view">
+      <div id="log"></div>
+      <div class="bar">
+        <input id="text" placeholder="Message&hellip;" autocomplete="off">
+        <button id="send" disabled>&#8593;</button>
+      </div>
+    </div>
+
+    <!-- tic-tac-toe view -->
+    <div id="tttView" class="view" style="display:none">
+      <div class="gwrap">
+        <div class="lobby" id="lobby_ttt"></div>
+        <div class="gstatus" id="gStatus">Waiting to start&hellip;</div>
+        <div class="board" id="board">
+          <button class="cell" data-i="0"></button><button class="cell" data-i="1"></button><button class="cell" data-i="2"></button>
+          <button class="cell" data-i="3"></button><button class="cell" data-i="4"></button><button class="cell" data-i="5"></button>
+          <button class="cell" data-i="6"></button><button class="cell" data-i="7"></button><button class="cell" data-i="8"></button>
+        </div>
+        <div class="gscore" id="gScore">X 0 &nbsp;&middot;&nbsp; O 0 &nbsp;&middot;&nbsp; Draw 0</div>
+        <button class="newgame" id="newGame">New game</button>
+      </div>
+    </div>
+
+    <!-- rock-paper-scissors view -->
+    <div id="rpsView" class="view" style="display:none">
+      <div class="rwrap">
+        <div class="lobby" id="lobby_rps"></div>
+        <div class="rstatus" id="rStatus">Best of 5 &mdash; pick your throw</div>
+        <div class="rbig">
+          <span id="rMine">&middot;</span>
+          <span class="rvs">vs</span>
+          <span id="rTheirs">&middot;</span>
+        </div>
+        <div class="rpick" id="rPick">
+          <button class="rbtn" data-p="R" title="Rock">&#9994;</button>
+          <button class="rbtn" data-p="P" title="Paper">&#9995;</button>
+          <button class="rbtn" data-p="S" title="Scissors">&#9996;</button>
+        </div>
+        <div class="rscore" id="rScore">You 0 &middot; Opponent 0</div>
+        <button class="newgame" id="rAction">New match</button>
+      </div>
+    </div>
+
+    <!-- chess view -->
+    <div id="chessView" class="view" style="display:none">
+      <div class="cwrap">
+        <div class="lobby" id="lobby_chess"></div>
+        <div class="cstatus" id="cStatus">Waiting for players&hellip;</div>
+        <div class="cboard" id="cboard"></div>
+        <button class="newgame" id="cNew">New game</button>
+      </div>
+    </div>
+
+    <!-- carrom view -->
+    <div id="carromView" class="view" style="display:none">
+      <div class="cwrap">
+        <div class="lobby" id="lobby_carrom"></div>
+        <div class="cstatus" id="kStatus">Waiting for players&hellip;</div>
+        <canvas id="kboard" width="340" height="340"></canvas>
+        <div class="gscore" id="kScore"></div>
+        <button class="newgame" id="kNew">New game</button>
+      </div>
+    </div>
+
+    <!-- tycoon view -->
+    <div id="tycoonView" class="view" style="display:none">
+      <div class="twrap">
+        <div class="lobby" id="lobby_tycoon"></div>
+        <canvas id="tboard" width="340" height="340"></canvas>
+        <div class="tstatus" id="tStatus">Waiting for players&hellip;</div>
+        <div class="tcontrols" id="tControls"></div>
+        <div class="tlog" id="tLog"></div>
+        <button class="newgame" id="tNew">New game</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+
+  // ---------- helpers ----------
+  const ALPHA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const code = n => Array.from({length:n},()=>ALPHA[Math.floor(Math.random()*ALPHA.length)]).join("");
+  const esc  = t => { const d=document.createElement("div"); d.textContent=t; return d.innerHTML; };
+  const clock= ts => new Date(ts).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+
+  $("room").value = code(4);
+  $("roll").onclick = () => $("room").value = code(4);
+  $("room").addEventListener("input", e => e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,""));
+  $("name").addEventListener("keydown", e => { if(e.key==="Enter") $("room").focus(); });
+  $("room").addEventListener("keydown", e => { if(e.key==="Enter") start(); });
+  $("go").onclick = start;
+
+  // ---------- profile photo ----------
+  let myAvatar = null;                 // tiny JPEG data-URL, travels with each message
+  const initials = n => (n||"?").trim().slice(0,2).toUpperCase();
+  $("avPick").onclick = () => $("avFile").click();
+  $("avFile").addEventListener("change", e => {
+    const file = e.target.files[0]; if(!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const S=72, c=document.createElement("canvas"); c.width=c.height=S;
+      const ctx=c.getContext("2d");
+      const s=Math.min(img.width,img.height);                 // square center-crop
+      ctx.drawImage(img,(img.width-s)/2,(img.height-s)/2,s,s,0,0,S,S);
+      myAvatar = c.toDataURL("image/jpeg",0.7);                // small payload
+      $("avPick").classList.add("set");
+      $("avPick").style.backgroundImage = "url("+myAvatar+")";
+      $("avPick").innerHTML = "";
+    };
+    img.src = URL.createObjectURL(file);
+  });
+
+  // avatar HTML: photo if present, else colored initials
+  const avHTML = m => m.avatar
+    ? '<div class="av" style="background-image:url('+m.avatar+')"></div>'
+    : '<div class="av">'+esc(initials(m.name))+'</div>';
+
+  // ---------- the relay (public MQTT broker over WebSocket = the "server") ----------
+  const BROKER = "wss://broker.emqx.io:8084/mqtt";   // free public broker, no signup
+  const NS = "relay-phone-chat-v1/";                 // namespace to avoid clashing with strangers
+
+  let me="", room="", topic="", client=null;
+  const mySeat = "seat_" + Math.random().toString(36).slice(2,9);  // identifies this device in the game
+  const seen = new Set();          // de-dupe by message id (incl. our own echo)
+  const messages = [];
+
+  function start(){
+    me   = $("name").value.trim() || "Anon";
+    room = $("room").value.trim().toUpperCase();
+    if(room.length < 3){ $("room").focus(); return; }
+    topic = NS + room;
+
+    $("join").style.display="none";
+    $("chat").style.display="flex";
+    $("chanCode").textContent = room;
+    $("send").disabled=false;
+    $("text").focus();
+    empty("Tuned in to channel "+room+".\nShare the code with the other phone to begin.");
+
+    if(typeof mqtt === "undefined"){
+      state("bad","relay unavailable");
+      empty("Couldn't load the messaging library.\nCheck the internet connection and reload.");
+      return;
+    }
+    connect();
+    if(typeof Chess !== "undefined"){ chess = new Chess(); buildChessGrid(); renderChess(); }
+  }
+
+  function connect(){
+    const clientId = "relay_" + Math.random().toString(16).slice(2,10);
+    client = mqtt.connect(BROKER, {
+      clientId, clean:true, reconnectPeriod:2500, connectTimeout:9000, keepalive:30
+    });
+
+    client.on("connect", () => { client.subscribe(topic); state("live","live · "+room); helloChess();
+      setTimeout(()=>["ttt","rps","chess","carrom","tycoon"].forEach(helloSeat), 300); });
+    client.on("reconnect", () => state("dim","reconnecting…"));
+    client.on("offline",   () => state("bad","offline"));
+    client.on("error",     () => state("bad","connection error"));
+
+    client.on("message", (_t, payload) => {
+      let m; try{ m = JSON.parse(payload.toString()); }catch(_){ return; }
+      if(!m) return;
+      if(m.kind === "game"){ onGameMsg(m); return; }   // tic-tac-toe over the same channel
+      if(m.kind === "rps"){ onRpsMsg(m); return; }
+      if(m.kind === "chess"){ onChessMsg(m); return; }
+      if(m.kind === "seat"){ onSeatMsg(m); return; }
+      if(m.kind === "carrom"){ onCarromMsg(m); return; }
+      if(m.kind === "tycoon"){ onTycoonMsg(m); return; }
+      if(!m.id || seen.has(m.id)) return;              // chat: ignore echo & duplicates
+      seen.add(m.id);
+      messages.push(m); messages.sort((a,b)=>a.ts-b.ts);
+      render();
+    });
+  }
+
+  function state(kind, label){
+    $("chanState").textContent = label;
+    const dot=$("dot"); dot.className="dot"+(kind==="live"?" live":kind==="bad"?" bad":"");
+  }
+
+  function empty(t){ $("log").innerHTML = '<div class="empty">'+esc(t)+'</div>'; }
+
+  function render(){
+    const log=$("log");
+    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 90;
+    log.innerHTML = messages.map(m=>{
+      const mine = m.name===me;
+      return '<div class="row '+(mine?'me':'them')+'">'
+        + avHTML(m)
+        + '<div class="msg '+(mine?'me':'them')+'">'
+        + (mine?'':'<div class="who">'+esc(m.name)+'</div>')
+        + esc(m.text)
+        + '<div class="t">'+clock(m.ts)+'</div></div></div>';
+    }).join("");
+    if(nearBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  // ---------- send (chat) ----------
+  function send(){
+    const text = $("text").value.trim();
+    if(!text || !client) return;
+    const m = { kind:"chat", id: Date.now()+"-"+Math.random().toString(36).slice(2,7),
+                name: me, avatar: myAvatar, text, ts: Date.now() };
+    $("text").value="";
+    seen.add(m.id);                 // mark before publish so the echo is ignored
+    messages.push(m); messages.sort((a,b)=>a.ts-b.ts); render();
+    client.publish(topic, JSON.stringify(m), { qos: 0 });
+  }
+  $("send").onclick = send;
+  $("text").addEventListener("keydown", e => { if(e.key==="Enter"){ e.preventDefault(); send(); }});
+
+  $("copyCode").onclick = async () => {
+    try{ await navigator.clipboard.writeText(room);
+      $("copyCode").textContent="Copied!"; setTimeout(()=>$("copyCode").textContent="Copy code",1200);
+    }catch(_){}
+  };
+
+  // ================= Lobby / seating (shared by every game) =================
+  // 2-player games: ttt, rps, chess. 4-player games: carrom, tycoon.
+  // Extra people spectate; seats lock when a game starts and reopen on "New game".
+  const MAXSEATS = {ttt:2, rps:2, chess:2, carrom:4, tycoon:4};
+  const joinMeta = {ttt:{}, rps:{}, chess:{}, carrom:{}, tycoon:{}};   // id -> join timestamp
+  const started  = {ttt:false, rps:false, chess:false, carrom:false, tycoon:false};
+
+  function rosterOf(g){
+    return Object.entries(joinMeta[g])
+      .sort((a,b)=> (a[1]-b[1]) || (a[0]<b[0]?-1:1))
+      .slice(0, MAXSEATS[g]).map(e=>e[0]);
+  }
+  function seatIndex(g){ return rosterOf(g).indexOf(mySeat); }
+  function isPlayer(g){ return seatIndex(g) >= 0; }
+  function currentTurnId(g, idx){ const r=rosterOf(g); return r.length ? r[((idx%r.length)+r.length)%r.length] : null; }
+
+  function joinGame(g){
+    if(started[g] || isPlayer(g) || rosterOf(g).length >= MAXSEATS[g]) return;
+    joinMeta[g][mySeat] = Date.now(); broadcastSeat(g); onSeatChange(g);
+  }
+  function leaveGame(g){
+    if(!(mySeat in joinMeta[g])) return;
+    delete joinMeta[g][mySeat]; broadcastSeat(g); onSeatChange(g);
+  }
+  function markStarted(g){ if(!started[g]){ started[g]=true; broadcastSeat(g); } }
+  function resetLobby(g){
+    joinMeta[g]={}; started[g]=false;
+    client.publish(topic, JSON.stringify({kind:"seat", game:g, type:"reset", from:mySeat}), {qos:0});
+  }
+  function broadcastSeat(g){
+    client.publish(topic, JSON.stringify({kind:"seat", game:g, type:"sync", from:mySeat, meta:joinMeta[g], started:started[g]}), {qos:0});
+  }
+  function helloSeat(g){ if(client) client.publish(topic, JSON.stringify({kind:"seat", game:g, type:"hello", from:mySeat}), {qos:0}); }
+
+  function onSeatMsg(m){
+    const g=m.game; if(!(g in joinMeta)) return;
+    if(m.type==="hello"){ broadcastSeat(g); return; }          // newcomer asked -> tell them my state
+    if(m.type==="reset"){ joinMeta[g]={}; started[g]=false; resetGameState(g); onSeatChange(g); badge(g); return; }
+    if(m.meta){ for(const id in m.meta){
+      joinMeta[g][id] = (joinMeta[g][id]==null) ? m.meta[id] : Math.min(joinMeta[g][id], m.meta[id]);
+    }}
+    if(m.started) started[g]=true;
+    onSeatChange(g);
+  }
+
+  function onSeatChange(g){
+    renderLobby(g);
+    if(g==="ttt") renderGame();
+    else if(g==="rps") renderRps();
+    else if(g==="chess") renderChess();
+    else if(g==="carrom") renderCarrom();
+    else if(g==="tycoon") renderTycoon();
+  }
+  function resetGameState(g){
+    if(g==="ttt") game = newBoard();
+    else if(g==="rps"){ rps = newRps(); rpsBuf = {}; }
+    else if(g==="chess"){ if(chess) chess.reset(); cSel=null; cLast=null; }
+    else if(g==="carrom") carromReset();
+    else if(g==="tycoon") tycoonReset();
+  }
+
+  function renderLobby(g){
+    const el=$("lobby_"+g); if(!el) return;
+    const r=rosterOf(g), max=MAXSEATS[g];
+    let pips=""; for(let i=0;i<max;i++){ const id=r[i];
+      pips += '<span class="pip'+(id?" full":"")+(id===mySeat?" me":"")+'"></span>'; }
+    const mine=seatIndex(g);
+    const role = mine>=0 ? ("You: P"+(mine+1)) : "Spectating";
+    let btn;
+    if(mine>=0) btn='<button data-leave="'+g+'">Leave</button>';
+    else if(!started[g] && r.length<max) btn='<button data-join="'+g+'">Join</button>';
+    else btn='<button disabled>'+(started[g]?"In progress":"Full")+'</button>';
+    el.innerHTML='<span>Players</span><span class="seats">'+pips+'</span><b>'+r.length+'/'+max+'</b><span>\u00B7 '+role+'</span>'+btn;
+  }
+  document.addEventListener("click", e=>{
+    const j=e.target.closest("[data-join]"); if(j){ joinGame(j.dataset.join); return; }
+    const l=e.target.closest("[data-leave]"); if(l){ leaveGame(l.dataset.leave); return; }
+  });
+
+  // ================= Tic-Tac-Toe over the same channel =================
+  const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  let game = newBoard();
+  let scores = {X:0,O:0,D:0};
+
+  function newBoard(){ return {board:Array(9).fill(null), turn:"X", winner:null, line:null, move:0}; }
+  function mySym(){ const i=seatIndex("ttt"); return i===0?"X":i===1?"O":null; }   // P1=X, P2=O
+
+  function winnerOf(b){
+    for(const L of LINES){ const [a,c,d]=L; if(b[a] && b[a]===b[c] && b[a]===b[d]) return {sym:b[a], line:L}; }
+    return b.every(Boolean) ? {sym:"draw", line:null} : null;
+  }
+
+  $("board").addEventListener("click", e => {
+    const cell = e.target.closest(".cell"); if(!cell || !client) return;
+    const i = +cell.dataset.i;
+    if(game.winner || game.board[i]) return;
+    const sym = mySym();
+    if(!sym){ flash(isPlayer("ttt")?"":"You're spectating"); return; }
+    if(rosterOf("ttt").length < 2){ flash("Waiting for an opponent\u2026"); return; }
+    if(game.turn !== sym){ flash("Not your turn"); return; }
+
+    markStarted("ttt");
+    game.board[i]=sym; game.move++;
+    const w = winnerOf(game.board);
+    if(w){ game.winner=w.sym; game.line=w.line; if(w.sym==="draw") scores.D++; else scores[w.sym]++; }
+    else game.turn = sym==="X" ? "O" : "X";
+    broadcastGame(false); renderGame();
+  });
+
+  $("newGame").onclick = () => { game = newBoard(); resetLobby("ttt"); broadcastGame(true); onSeatChange("ttt"); };
+
+  function broadcastGame(reset){
+    client.publish(topic, JSON.stringify({
+      kind:"game", board:game.board, turn:game.turn,
+      winner:game.winner, line:game.line, move:game.move, scores, reset, ts:Date.now()
+    }), {qos:0});
+  }
+
+  function onGameMsg(m){
+    if(m.reset){ game = newBoard(); if(m.scores) scores=m.scores; renderGame(); badge('ttt'); return; }
+    if(typeof m.move==="number" && m.move < game.move) return;
+    game = {board:m.board, turn:m.turn, winner:m.winner, line:m.line||null, move:m.move};
+    if(m.scores) scores = m.scores;
+    renderGame(); badge('ttt');
+  }
+
+  function renderGame(){
+    const cells = $("board").querySelectorAll(".cell");
+    cells.forEach((c,i)=>{
+      const v = game.board[i];
+      c.textContent = v || "";
+      c.className = "cell" + (v==="X"?" x":v==="O"?" o":"") + (game.line && game.line.includes(i) ? " win":"");
+      c.disabled = !!v || !!game.winner;
+    });
+    const sym = mySym();
+    let s;
+    if(rosterOf("ttt").length < 2) s = "Tap Join, then wait for an opponent.";
+    else if(game.winner==="draw") s = "It's a draw.";
+    else if(game.winner) s = (game.winner===sym ? "You win! \uD83C\uDF89" : game.winner+" wins.");
+    else if(!sym) s = "Spectating \u2014 "+game.turn+" to move";
+    else s = (game.turn===sym ? "Your turn ("+sym+")" : "Opponent's turn ("+game.turn+")");
+    $("gStatus").textContent = s;
+    $("gScore").innerHTML = "X "+scores.X+" &nbsp;&middot;&nbsp; O "+scores.O+" &nbsp;&middot;&nbsp; Draw "+scores.D;
+  }
+
+  let flashT;
+  function flash(t){ if(!t){ renderGame(); return; } $("gStatus").textContent=t; clearTimeout(flashT); flashT=setTimeout(renderGame,1100); }
+
+  // ================= Rock Paper Scissors (best of 5, first to 3) =================
+  const RE = {R:"\u270A", P:"\u270B", S:"\u270C"};       // fist, hand, victory
+  const RBEATS = {R:"S", S:"P", P:"R"};
+  let rps = newRps();
+  let rpsBuf = {};                                       // opponent picks that arrived early, by round
+  function newRps(){ return {round:1, mine:null, theirs:null, my:0, opp:0, resolved:false, done:false}; }
+  function rpsOutcome(a,b){ return a===b ? 0 : (RBEATS[a]===b ? 1 : -1); }
+
+  function rpsResolve(){
+    if(rps.mine && rps.theirs && !rps.resolved){
+      rps.resolved = true;
+      const r = rpsOutcome(rps.mine, rps.theirs);
+      if(r>0) rps.my++; else if(r<0) rps.opp++;
+      if(rps.my===3 || rps.opp===3) rps.done = true;
+    }
+  }
+
+  $("rPick").addEventListener("click", e => {
+    const b = e.target.closest(".rbtn"); if(!b || !client) return;
+    if(!isPlayer("rps")){ return; }                 // spectators can't throw
+    if(rosterOf("rps").length < 2) return;          // need an opponent
+    if(rps.mine || rps.done) return;
+    markStarted("rps");
+    rps.mine = b.dataset.p;
+    client.publish(topic, JSON.stringify({kind:"rps", type:"pick", pick:rps.mine, round:rps.round, from:mySeat}), {qos:0});
+    if(rpsBuf[rps.round]){ rps.theirs = rpsBuf[rps.round]; delete rpsBuf[rps.round]; }
+    rpsResolve(); renderRps();
+  });
+
+  $("rAction").onclick = () => {
+    if(rps.resolved && !rps.done){
+      rps.round++; rps.mine=null; rps.theirs=null; rps.resolved=false;
+      if(rpsBuf[rps.round]){ rps.theirs = rpsBuf[rps.round]; delete rpsBuf[rps.round]; rpsResolve(); }
+      renderRps();
+    } else {
+      rps = newRps(); rpsBuf = {};
+      resetLobby("rps");
+      client.publish(topic, JSON.stringify({kind:"rps", type:"reset", from:mySeat}), {qos:0});
+      onSeatChange("rps");
+    }
+  };
+
+  function onRpsMsg(m){
+    if(m.from === mySeat) return;            // ignore our own echo from the broker
+    if(m.type==="reset"){ rps = newRps(); rpsBuf = {}; renderRps(); badge('rps'); return; }
+    if(m.type==="pick"){
+      if(m.round === rps.round){ rps.theirs = m.pick; rpsResolve(); }
+      else { rpsBuf[m.round] = m.pick; }
+      renderRps(); badge('rps');
+    }
+  }
+
+  function renderRps(){
+    $("rMine").textContent = rps.mine ? RE[rps.mine] : "\u00B7";
+    $("rTheirs").textContent = rps.resolved ? RE[rps.theirs] : (rps.theirs ? "?" : "\u00B7");
+    const spectator = !isPlayer("rps");
+    let s;
+    if(rosterOf("rps").length < 2) s = "Tap Join, then wait for an opponent.";
+    else if(spectator) s = "Spectating this match";
+    else if(rps.done) s = rps.my>rps.opp ? "You won the match! \uD83C\uDF89" : "You lost the match";
+    else if(rps.resolved){ const r=rpsOutcome(rps.mine,rps.theirs);
+      s = r===0 ? "Tie \u2014 tap Next" : (r>0 ? "You win the round \u25B6" : "You lose the round \u25B6"); }
+    else if(rps.mine) s = "Locked in \u2014 waiting for opponent\u2026";
+    else s = "Round "+rps.round+" \u2014 pick your throw";
+    $("rStatus").textContent = s;
+    $("rScore").textContent = "You "+rps.my+" \u00B7 Opponent "+rps.opp+"   (first to 3)";
+    $("rPick").querySelectorAll(".rbtn").forEach(b=>{
+      b.classList.toggle("sel", rps.mine===b.dataset.p);
+      b.disabled = !!rps.mine || rps.done || spectator || rosterOf("rps").length<2;
+    });
+    $("rAction").textContent = rps.done ? "New match" : (rps.resolved ? "Next round \u25B6" : "Reset match");
+  }
+
+  // ================= Chess (rules via chess.js, moves synced over the relay) =================
+  const GLYPH = {k:"\u265A", q:"\u265B", r:"\u265C", b:"\u265D", n:"\u265E", p:"\u265F"};
+  let chess = null;
+  let cSeats = {white:null, black:null};
+  let cSel = null, cLast = null;
+  const cPeers = new Set([mySeat]);          // every device seen on this channel
+  // total half-moves (plies) derived from the board itself — survives chess.load(),
+  // unlike history().length which load() resets to zero
+  function cSeq(){
+    if(!chess) return 0;
+    const p = chess.fen().split(" ");
+    const fullmove = parseInt(p[5], 10) || 1;
+    return (fullmove - 1) * 2 + (p[1] === "b" ? 1 : 0);
+  }
+  function mySide(){ return cSeats.white===mySeat ? "w" : cSeats.black===mySeat ? "b" : null; }
+
+  // colours are assigned by sorted seat id: smallest = White, next = Black, rest spectate
+  function assignSeats(){
+    const s = [...cPeers].sort();
+    cSeats.white = s[0] || null;
+    cSeats.black = s[1] || null;
+    renderChess();
+  }
+  function helloChess(){
+    if(client) client.publish(topic, JSON.stringify({kind:"chess", type:"hello", seat:mySeat}), {qos:0});
+  }
+
+  function buildChessGrid(){
+    const g = $("cboard"); if(g.childElementCount) return;
+    for(let r=0;r<8;r++) for(let f=0;f<8;f++){
+      const d=document.createElement("div"); d.className="sq"; g.appendChild(d);
+    }
+  }
+
+  // ordered list of squares for current orientation (white at bottom unless I'm black)
+  function squaresInView(){
+    const files=["a","b","c","d","e","f","g","h"], ranks=["8","7","6","5","4","3","2","1"];
+    const fv = mySide()==="b" ? [...files].reverse() : files;
+    const rv = mySide()==="b" ? [...ranks].reverse() : ranks;
+    const out=[]; for(const rk of rv) for(const fl of fv) out.push(fl+rk);
+    return out;
+  }
+
+  $("cboard").addEventListener("click", e => {
+    const sqEl = e.target.closest(".sq"); if(!sqEl || !chess || !client) return;
+    const sq = sqEl.dataset.sq; if(!sq) return;
+    const side = mySide();
+    if(cPeers.size < 2){ flashChess("Waiting for an opponent to join\u2026"); return; }
+    if(!side){ flashChess("You're spectating this game"); return; }
+    const piece = chess.get(sq), turn = chess.turn();
+
+    if(cSel){                                            // attempt a move from selected square
+      const legal = chess.moves({square:cSel, verbose:true}).some(mv => mv.to===sq);
+      if(legal){
+        chess.move({from:cSel, to:sq, promotion:"q"});   // auto-queen on promotion
+        cLast = {from:cSel, to:sq}; cSel = null;
+        broadcastChess(); renderChess(); return;
+      }
+      if(piece && piece.color===side){ cSel = sq; renderChess(); return; }  // reselect own piece
+      cSel = null; renderChess(); return;
+    }
+
+    if(!piece) return;
+    if(piece.color !== side) return;                     // can only pick up your own colour
+    if(turn !== side){ flashChess("Not your turn"); return; }
+    cSel = sq; renderChess();
+  });
+
+  $("cNew").onclick = () => {
+    chess.reset(); cSel=null; cLast=null;                // keep the same colours
+    client.publish(topic, JSON.stringify({kind:"chess", type:"reset"}), {qos:0});
+    renderChess();
+  };
+
+  function broadcastChess(){
+    client.publish(topic, JSON.stringify({
+      kind:"chess", type:"move", fen:chess.fen(), from:mySeat, last:cLast, seq:cSeq()
+    }), {qos:0});
+  }
+
+  function onChessMsg(m){
+    if(m.type==="hello"){                                // handshake: learn the peer, reply once
+      if(m.seat && !cPeers.has(m.seat)){ cPeers.add(m.seat); assignSeats(); helloChess(); }
+      return;
+    }
+    if(!chess) return;
+    if(m.from && !cPeers.has(m.from)){ cPeers.add(m.from); assignSeats(); }  // safety net
+    if(m.type==="reset"){ chess.reset(); cSel=null; cLast=null; renderChess(); badge('chess'); return; }
+    if(m.type==="move"){
+      if(typeof m.seq==="number" && m.seq <= cSeq()){ renderChess(); return; }  // echo / stale
+      if(m.fen) chess.load(m.fen);
+      cLast = m.last || null; cSel = null;
+      renderChess(); badge('chess');
+    }
+  }
+
+  function renderChess(){
+    if(!chess) return;
+    const g = $("cboard"); const order = squaresInView();
+    const targets = cSel ? chess.moves({square:cSel, verbose:true}).map(mv=>mv.to) : [];
+    [...g.children].forEach((cell, idx) => {
+      const sq = order[idx];
+      const file = sq.charCodeAt(0)-97, rank = +sq[1];
+      const light = (file + rank) % 2 === 1;
+      const p = chess.get(sq);
+      cell.dataset.sq = sq;
+      cell.className = "sq " + (light?"light":"dark")
+        + (cSel===sq?" sel":"")
+        + (cLast && (cLast.from===sq||cLast.to===sq) ? " last":"")
+        + (targets.includes(sq) && !p ? " tgt":"");
+      cell.innerHTML = p ? '<span class="cpiece '+p.color+'">'+GLYPH[p.type]+'</span>'
+                         : (targets.includes(sq) ? "" : "");
+    });
+    // status
+    const side = mySide(); let s;
+    if(chess.in_checkmate()){ const w = chess.turn()==="w"?"b":"w";
+      s = (w===side ? "Checkmate \u2014 you win! \uD83C\uDF89" : "Checkmate \u2014 "+(w==="w"?"White":"Black")+" wins"); }
+    else if(chess.in_stalemate()) s = "Stalemate \u2014 draw";
+    else if(chess.in_draw()) s = "Draw";
+    else {
+      const t = chess.turn(), chk = chess.in_check() ? " \u2014 check!" : "";
+      if(!side && cSeats.white && cSeats.black) s = "Spectating"+chk;
+      else if(!side) s = "Tap a piece to join \u2014 "+(t==="w"?"White":"Black")+" to move"+chk;
+      else s = (t===side ? "Your move" : "Opponent's move")+" ("+(t==="w"?"White":"Black")+")"+chk;
+    }
+    $("cStatus").textContent = s;
+  }
+
+  let cFlashT;
+  function flashChess(t){ $("cStatus").textContent=t; clearTimeout(cFlashT); cFlashT=setTimeout(renderChess,1100); }
+
+  // ================= Carrom (up to 4 players, flick physics, synced) =================
+  const KB=340, KIN=20, KCOIN=8, KSTRIK=11, KPOCK=16, KCEN=KB/2, TAU=Math.PI*2;
+  const POCKETS=[[KIN,KIN],[KB-KIN,KIN],[KIN,KB-KIN],[KB-KIN,KB-KIN]];
+  const kc=$("kboard"), kctx=kc.getContext("2d");
+  let kCoins=[], kStrik=null, kTurn=0, kScores={}, kPhase="lobby", kAnim=null, kAim=null, kShooting=false;
+
+  function carromLayout(){
+    const coins=[{id:"q",type:"q",x:KCEN,y:KCEN,vx:0,vy:0,r:KCOIN,pocketed:false}];
+    const ring=(n,rad)=>{ for(let i=0;i<n;i++){ const a=(i/n)*TAU;
+      coins.push({id:"c"+rad+"_"+i,type:i%2?"w":"b",x:KCEN+Math.cos(a)*rad,y:KCEN+Math.sin(a)*rad,vx:0,vy:0,r:KCOIN,pocketed:false}); } };
+    ring(6,KCOIN*2.3); ring(12,KCOIN*4.4); return coins;
+  }
+  function newStriker(){ return {id:"s",type:"s",x:KCEN,y:KB-KIN-30,vx:0,vy:0,r:KSTRIK,pocketed:false}; }
+  function carromStatePayload(){ return {coins:kCoins, strik:kStrik, turn:kTurn, scores:kScores, phase:kPhase}; }
+  function broadcastCarrom(type, extra){ client.publish(topic, JSON.stringify(Object.assign({kind:"carrom",type,from:mySeat}, extra||{})), {qos:0}); }
+
+  function carromReset(){
+    kCoins=carromLayout(); kStrik=newStriker(); kTurn=0;
+    kScores={}; rosterOf("carrom").forEach(id=>kScores[id]=0);
+    kPhase = started["carrom"] ? "playing" : "lobby";
+    kAim=null; kShooting=false; if(kAnim){ cancelAnimationFrame(kAnim); kAnim=null; }
+    renderCarrom();
+  }
+  function carromMyTurn(){
+    return started["carrom"] && kPhase==="playing" && isPlayer("carrom")
+      && currentTurnId("carrom",kTurn)===mySeat && !kShooting;
+  }
+
+  $("kNew").onclick = () => {
+    if(!isPlayer("carrom")) return;
+    if(!started["carrom"]){ if(rosterOf("carrom").length<1) return; markStarted("carrom"); carromReset(); broadcastCarrom("state", carromStatePayload()); }
+    else resetLobby("carrom");
+  };
+
+  function kPt(e){ const r=kc.getBoundingClientRect(), s=KB/r.width; return {x:(e.clientX-r.left)*s, y:(e.clientY-r.top)*s}; }
+  kc.addEventListener("pointerdown", e=>{
+    if(!carromMyTurn()) return;
+    const p=kPt(e);
+    if(Math.hypot(p.x-kStrik.x,p.y-kStrik.y) <= KSTRIK*2.2){ kAim={x:p.x,y:p.y}; kc.setPointerCapture(e.pointerId); }
+    else if(p.y > KB-KIN-70){ kStrik.x=Math.max(KIN+KSTRIK+8, Math.min(KB-KIN-KSTRIK-8, p.x)); renderCarrom(); }
+  });
+  kc.addEventListener("pointermove", e=>{ if(kAim){ kAim=kPt(e); renderCarrom(); } });
+  kc.addEventListener("pointerup", e=>{
+    if(!kAim) return;
+    const dx=kStrik.x-kAim.x, dy=kStrik.y-kAim.y, pull=Math.hypot(dx,dy); kAim=null;
+    if(pull>8 && carromMyTurn()){
+      const mag=Math.min(pull,120)*0.17, a=Math.atan2(dy,dx);
+      kStrik.vx=Math.cos(a)*mag; kStrik.vy=Math.sin(a)*mag; kShooting=true;
+      broadcastCarrom("shot", {coins:kCoins.map(c=>({...c})), strik:{...kStrik}, vx:kStrik.vx, vy:kStrik.vy});
+      runCarromSim(true);
+    } else renderCarrom();
+  });
+
+  function kCollide(a,b){
+    const dx=b.x-a.x, dy=b.y-a.y; let d=Math.hypot(dx,dy); const min=a.r+b.r; if(d===0)d=0.01;
+    if(d<min){ const nx=dx/d, ny=dy/d, ov=(min-d)/2;
+      a.x-=nx*ov; a.y-=ny*ov; b.x+=nx*ov; b.y+=ny*ov;
+      const vn=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+      if(vn<0){ a.vx+=vn*nx; a.vy+=vn*ny; b.vx-=vn*nx; b.vy-=vn*ny; }
+    }
+  }
+  function runCarromSim(scoring){
+    const pocketed=[];
+    if(kAnim) cancelAnimationFrame(kAnim);
+    function step(){
+      for(let s=0;s<3;s++){
+        const all=kCoins.concat([kStrik]).filter(c=>!c.pocketed);
+        for(const c of all){ c.x+=c.vx; c.y+=c.vy; c.vx*=0.987; c.vy*=0.987; if(Math.hypot(c.vx,c.vy)<0.04){c.vx=0;c.vy=0;} }
+        for(const c of all){
+          if(c.x-c.r<KIN){c.x=KIN+c.r;c.vx=-c.vx*0.5;} if(c.x+c.r>KB-KIN){c.x=KB-KIN-c.r;c.vx=-c.vx*0.5;}
+          if(c.y-c.r<KIN){c.y=KIN+c.r;c.vy=-c.vy*0.5;} if(c.y+c.r>KB-KIN){c.y=KB-KIN-c.r;c.vy=-c.vy*0.5;}
+        }
+        for(let i=0;i<all.length;i++) for(let j=i+1;j<all.length;j++) kCollide(all[i],all[j]);
+        for(const c of all){ for(const [px,py] of POCKETS){ if(Math.hypot(c.x-px,c.y-py)<KPOCK){ c.pocketed=true; c.vx=c.vy=0; if(scoring) pocketed.push(c.type); } } }
+      }
+      renderCarrom();
+      const moving=kCoins.concat([kStrik]).some(c=>!c.pocketed && (c.vx||c.vy));
+      if(moving){ kAnim=requestAnimationFrame(step); }
+      else { kAnim=null; kShooting=false; if(scoring) carromResolve(pocketed); else renderCarrom(); }
+    }
+    kAnim=requestAnimationFrame(step);
+  }
+  function carromResolve(pocketed){
+    const meId=currentTurnId("carrom",kTurn);
+    const foul=pocketed.includes("s");
+    const gained=pocketed.filter(t=>t!=="s").reduce((s,t)=>s+(t==="q"?3:1),0);
+    if(!foul && gained>0) kScores[meId]=(kScores[meId]||0)+gained;   // pocketed -> shoot again
+    else kTurn++;                                                   // miss or foul -> next player
+    kStrik=newStriker();
+    if(kCoins.every(c=>c.pocketed)) kPhase="over";
+    broadcastCarrom("state", carromStatePayload()); renderCarrom();
+  }
+  function onCarromMsg(m){
+    if(m.from===mySeat) return;
+    if(m.type==="state"){ kCoins=m.coins; kStrik=m.strik; kTurn=m.turn; kScores=m.scores||kScores; kPhase=m.phase;
+      if(kAnim){cancelAnimationFrame(kAnim);kAnim=null;} kShooting=false; kAim=null; renderCarrom(); badge('carrom'); return; }
+    if(m.type==="shot"){ kCoins=m.coins; kStrik=m.strik; kStrik.vx=m.vx; kStrik.vy=m.vy; kShooting=true; runCarromSim(false); badge('carrom'); }
+  }
+  function renderCarrom(){
+    renderLobby("carrom");
+    kctx.clearRect(0,0,KB,KB);
+    kctx.fillStyle="#C9A66B"; kctx.fillRect(0,0,KB,KB);
+    kctx.strokeStyle="#6B4E2E"; kctx.lineWidth=2; kctx.strokeRect(KIN,KIN,KB-2*KIN,KB-2*KIN);
+    kctx.beginPath(); kctx.arc(KCEN,KCEN,40,0,TAU); kctx.strokeStyle="rgba(107,78,46,.45)"; kctx.stroke();
+    for(const [px,py] of POCKETS){ kctx.beginPath(); kctx.arc(px,py,KPOCK,0,TAU); kctx.fillStyle="#1c130a"; kctx.fill(); }
+    for(const c of kCoins){ if(c.pocketed) continue; kctx.beginPath(); kctx.arc(c.x,c.y,c.r,0,TAU);
+      kctx.fillStyle=c.type==="q"?"#C0392B":c.type==="w"?"#F4ECDD":"#23282E"; kctx.fill();
+      kctx.lineWidth=1; kctx.strokeStyle="rgba(0,0,0,.35)"; kctx.stroke(); }
+    if(kStrik && !kStrik.pocketed && kPhase==="playing"){ kctx.beginPath(); kctx.arc(kStrik.x,kStrik.y,kStrik.r,0,TAU);
+      kctx.fillStyle="#EDEFF2"; kctx.fill(); kctx.lineWidth=2; kctx.strokeStyle="#9AA4AD"; kctx.stroke(); }
+    if(kAim && kStrik){ const dx=kStrik.x-kAim.x, dy=kStrik.y-kAim.y;
+      kctx.beginPath(); kctx.moveTo(kStrik.x,kStrik.y); kctx.lineTo(kStrik.x+dx,kStrik.y+dy);
+      kctx.strokeStyle="rgba(240,169,59,.9)"; kctx.lineWidth=3; kctx.stroke(); }
+    const r=rosterOf("carrom"); let s;
+    if(kPhase==="over"){ const w=Object.entries(kScores).sort((a,b)=>b[1]-a[1])[0]; s = w?("Game over — P"+(r.indexOf(w[0])+1)+" wins with "+w[1]):"Game over"; }
+    else if(!started["carrom"]) s = r.length<1?"Join to play (up to 4)":"Ready — press Start";
+    else { const t=currentTurnId("carrom",kTurn); s = (t===mySeat?"Your shot — drag the striker back & release":"P"+(r.indexOf(t)+1)+"'s shot"); if(!isPlayer("carrom")) s="Spectating · "+s; }
+    $("kStatus").textContent=s;
+    $("kScore").innerHTML = r.length? r.map((id,i)=>"P"+(i+1)+(id===mySeat?"*":"")+" "+(kScores[id]||0)).join(" &nbsp;·&nbsp; ") : "—";
+    $("kNew").textContent = started["carrom"]?"New game":"Start game";
+    $("kNew").style.display = isPlayer("carrom")?"":"none";
+  }
+
+  // ================= Tycoon (original property game, up to 4 players) =================
+  const TGRID=6, TCELL=KB/TGRID;
+  const TBOARD=[
+    {n:"START",t:"start"},        {n:"Maple Lane",t:"prop",p:60,r:6},   {n:"Chance",t:"chance"},
+    {n:"Birch Rd",t:"prop",p:60,r:6}, {n:"Toll",t:"tax",a:75},          {n:"Harbor Pier",t:"prop",p:100,r:10},
+    {n:"Cedar Ct",t:"prop",p:100,r:10}, {n:"Rest",t:"rest"},            {n:"Willow Way",t:"prop",p:120,r:12},
+    {n:"Sunset Bl",t:"prop",p:140,r:14}, {n:"Market Sq",t:"prop",p:140,r:14}, {n:"Chance",t:"chance"},
+    {n:"Garden Gt",t:"prop",p:160,r:16}, {n:"Opera Hs",t:"prop",p:180,r:18}, {n:"Festival",t:"festival",a:120},
+    {n:"River Walk",t:"prop",p:200,r:22}, {n:"Tower Hts",t:"prop",p:220,r:26}, {n:"Toll",t:"tax",a:100},
+    {n:"Crown Plz",t:"prop",p:260,r:30}, {n:"Lucky Draw",t:"chance"}
+  ];
+  const TCOLORS=["#E8A33D","#E5544B","#5BC8E8","#8BD450"];
+  const tc=$("tboard"), tctx=tc.getContext("2d");
+  let tPlayers=[], tTurn=0, tDice=null, tPending=null, tRolled=false, tPhase="lobby", tLog=[];
+
+  function tCellRC(i){ if(i<=5) return [i,0]; if(i<=10) return [5,i-5]; if(i<=15) return [5-(i-10),5]; return [0,5-(i-15)]; }
+  function tStatePayload(){ return {players:tPlayers, turn:tTurn, dice:tDice, pending:tPending, rolled:tRolled, phase:tPhase, log:tLog}; }
+  function broadcastTycoon(){ client.publish(topic, JSON.stringify({kind:"tycoon",type:"state",from:mySeat,s:tStatePayload()}), {qos:0}); }
+  function tLogPush(s){ tLog.push(s); if(tLog.length>14) tLog.shift(); }
+  function tName(id){ const i=rosterOf("tycoon").indexOf(id); return "P"+(i+1); }
+  function tOwner(idx){ const o=tPlayers.find(p=>p.props.includes(idx)); return o?o.id:null; }
+  function tActiveId(){ return rosterOf("tycoon")[tTurn]; }
+  function tycoonMyTurn(){ return tPhase==="playing" && isPlayer("tycoon") && tActiveId()===mySeat; }
+
+  function tycoonReset(){
+    tPlayers = rosterOf("tycoon").map(id=>({id,pos:0,cash:1500,props:[],bankrupt:false}));
+    tTurn=0; tDice=null; tPending=null; tRolled=false; tLog=[]; tPhase = started["tycoon"]?"playing":"lobby";
+    renderTycoon();
+  }
+
+  $("tNew").onclick = () => {
+    if(!isPlayer("tycoon")) return;
+    if(!started["tycoon"]){ if(rosterOf("tycoon").length<1) return; markStarted("tycoon"); tycoonReset(); broadcastTycoon(); }
+    else resetLobby("tycoon");
+  };
+
+  function tycoonRoll(){
+    if(!tycoonMyTurn() || tRolled || tPending!=null) return;
+    const d1=1+Math.floor(Math.random()*6), d2=1+Math.floor(Math.random()*6); tDice=[d1,d2]; tRolled=true;
+    const p=tPlayers[tTurn], steps=d1+d2, np=(p.pos+steps)%TBOARD.length;
+    if(np < p.pos){ p.cash+=200; tLogPush(tName(p.id)+" passed START (+$200)"); }
+    p.pos=np; tLogPush(tName(p.id)+" rolled "+d1+"+"+d2+" → "+TBOARD[np].n);
+    tycoonLand(p, np); broadcastTycoon(); renderTycoon();
+  }
+  function tycoonLand(p, idx){
+    const sp=TBOARD[idx];
+    if(sp.t==="prop"){ const o=tOwner(idx);
+      if(o==null){ tPending=idx; }
+      else if(o!==p.id){ const owner=tPlayers.find(x=>x.id===o); const pay=Math.min(sp.r,p.cash); p.cash-=pay; owner.cash+=pay;
+        tLogPush(tName(p.id)+" paid $"+sp.r+" rent to "+tName(o)); if(p.cash<=0 && pay<sp.r) tycoonBankrupt(p); }
+    } else if(sp.t==="tax"){ p.cash-=sp.a; tLogPush(tName(p.id)+" paid $"+sp.a+" toll"); if(p.cash<0){ tycoonBankrupt(p); } }
+    else if(sp.t==="festival"){ p.cash+=sp.a; tLogPush(tName(p.id)+" festival +$"+sp.a); }
+    else if(sp.t==="chance"){ const d=[-100,-60,60,120,180][Math.floor(Math.random()*5)]; p.cash=Math.max(0,p.cash+d);
+      tLogPush(tName(p.id)+(d>=0?" won $":" lost $")+Math.abs(d)+" (chance)"); }
+  }
+  function tycoonBuy(){
+    if(!tycoonMyTurn() || tPending==null) return;
+    const p=tPlayers[tTurn], sp=TBOARD[tPending];
+    if(p.cash>=sp.p){ p.cash-=sp.p; p.props.push(tPending); tLogPush(tName(p.id)+" bought "+sp.n+" ($"+sp.p+")"); }
+    tPending=null; broadcastTycoon(); renderTycoon();
+  }
+  function tycoonPass(){ if(!tycoonMyTurn()||tPending==null) return; tLogPush(tName(tActiveId())+" passed on "+TBOARD[tPending].n); tPending=null; broadcastTycoon(); renderTycoon(); }
+  function tycoonBankrupt(p){ p.bankrupt=true; p.props=[]; p.cash=0; tLogPush(tName(p.id)+" went bankrupt!"); }
+  function tycoonEnd(){
+    if(!tycoonMyTurn() || !tRolled || tPending!=null) return;
+    const alive=tPlayers.filter(p=>!p.bankrupt);
+    if(alive.length<=1){ tPhase="over"; tLogPush((alive[0]?tName(alive[0].id):"Nobody")+" wins!"); broadcastTycoon(); renderTycoon(); return; }
+    const r=rosterOf("tycoon"); let n=tTurn;
+    for(let k=0;k<r.length;k++){ n=(n+1)%r.length; if(!tPlayers[n].bankrupt) break; }
+    tTurn=n; tRolled=false; tDice=null; tPending=null; broadcastTycoon(); renderTycoon();
+  }
+  function onTycoonMsg(m){
+    if(m.from===mySeat) return;
+    if(m.type==="state" && m.s){ const s=m.s; tPlayers=s.players; tTurn=s.turn; tDice=s.dice; tPending=s.pending;
+      tRolled=s.rolled; tPhase=s.phase; tLog=s.log||tLog; renderTycoon(); badge('tycoon'); }
+  }
+  function renderTycoon(){
+    renderLobby("tycoon");
+    tctx.clearRect(0,0,KB,KB); tctx.fillStyle="#161C22"; tctx.fillRect(0,0,KB,KB);
+    for(let i=0;i<TBOARD.length;i++){
+      const [c,rw]=tCellRC(i), x=c*TCELL, y=rw*TCELL, sp=TBOARD[i];
+      tctx.fillStyle = sp.t==="start"?"#2E7D32": sp.t==="tax"?"#6E2B2B": sp.t==="chance"?"#37474F": sp.t==="festival"?"#5B3E7A": sp.t==="rest"?"#3A3320":"#1E262E";
+      tctx.fillRect(x+1,y+1,TCELL-2,TCELL-2);
+      const ow=tOwner(i); if(ow!=null){ tctx.fillStyle=TCOLORS[rosterOf("tycoon").indexOf(ow)]||"#888"; tctx.fillRect(x+1,y+1,TCELL-2,5); }
+      tctx.fillStyle="#C7D0D8"; tctx.font="7px -apple-system,sans-serif"; tctx.textAlign="center";
+      tctx.fillText(sp.n.slice(0,9), x+TCELL/2, y+TCELL/2);
+      if(sp.t==="prop"){ tctx.fillStyle="#7C8A96"; tctx.fillText("$"+sp.p, x+TCELL/2, y+TCELL/2+10); }
+    }
+    tPlayers.forEach((p,i)=>{ if(p.bankrupt) return; const [c,rw]=tCellRC(p.pos);
+      const cx=c*TCELL+TCELL/2+((i%2)*12-6), cy=rw*TCELL+TCELL/2+(Math.floor(i/2)*12-2);
+      tctx.beginPath(); tctx.arc(cx,cy,6,0,TAU); tctx.fillStyle=TCOLORS[i]; tctx.fill(); tctx.lineWidth=1.5; tctx.strokeStyle="#0E1216"; tctx.stroke(); });
+
+    const r=rosterOf("tycoon");
+    let st;
+    if(tPhase==="over") st="Game over — "+tLog[tLog.length-1];
+    else if(!started["tycoon"]) st = r.length<1?"Join to play (up to 4)":"Ready — press Start";
+    else { const a=tActiveId(); st=(a===mySeat?"Your turn":tName(a)+"'s turn"); if(tDice) st+=" · 🎲 "+tDice[0]+"+"+tDice[1]; if(!isPlayer("tycoon")) st="Spectating · "+st; }
+    $("tStatus").textContent=st;
+
+    const ctr=$("tControls"); ctr.innerHTML="";
+    const mk=(label,fn,ghost)=>{ const b=document.createElement("button"); b.textContent=label; if(ghost)b.className="ghost"; b.onclick=fn; ctr.appendChild(b); };
+    if(tycoonMyTurn() && tPhase==="playing"){
+      if(tPending!=null){ const sp=TBOARD[tPending]; const me=tPlayers[tTurn];
+        mk("Buy "+sp.n+" $"+sp.p, tycoonBuy); if(me.cash<sp.p) ctr.lastChild.disabled=true; mk("Pass", tycoonPass, true); }
+      else if(!tRolled) mk("Roll dice", tycoonRoll);
+      else mk("End turn", tycoonEnd);
+    }
+    const cash = r.map((id,i)=>{ const p=tPlayers.find(x=>x.id===id); return "P"+(i+1)+(id===mySeat?"*":"")+" $"+(p?p.cash:0)+(p&&p.bankrupt?"✗":""); }).join("  ");
+    $("tLog").innerHTML = (cash?'<b style="color:var(--text)">'+cash+'</b><br>':"") + tLog.slice(-8).reverse().join("<br>");
+    $("tNew").textContent = started["tycoon"]?"New game":"Start game";
+    $("tNew").style.display = isPlayer("tycoon")?"":"none";
+  }
+
+  // ================= Tabs =================
+  const TABS = ["chat","ttt","rps","chess","carrom","tycoon"];
+  let curTab = "chat";
+  function badge(name){ if(curTab!==name){ const b=$("badge_"+name); if(b) b.classList.add("on"); } }
+  TABS.forEach(name => $("tab_"+name).onclick = () => switchTab(name));
+  function switchTab(name){
+    curTab = name;
+    TABS.forEach(v => {
+      $("tab_"+v).classList.toggle("active", v===name);
+      $(v+"View").style.display = (v===name) ? "flex" : "none";
+    });
+    const b=$("badge_"+name); if(b) b.classList.remove("on");
+    if(name==="ttt") renderGame();
+    if(name==="rps") renderRps();
+    if(name==="chess"){ helloChess(); renderChess(); }
+    if(name==="carrom"){ helloSeat("carrom"); renderCarrom(); }
+    if(name==="tycoon"){ helloSeat("tycoon"); renderTycoon(); }
+  }
+})();
+</script>
+</body>
+</html>
